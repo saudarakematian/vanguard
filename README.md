@@ -45,7 +45,7 @@ go install -v [github.com/projectdiscovery/katana/cmd/katana@latest](https://git
 go install -v [github.com/lc/gau/v2/cmd/gau@latest](https://github.com/lc/gau/v2/cmd/gau@latest)
 go install -v [github.com/tomnomnom/gf@latest](https://github.com/tomnomnom/gf@latest)
 go install -v [github.com/tomnomnom/anew@latest](https://github.com/tomnomnom/anew@latest)
-go install -v [github.com/MrEmpy/mantra@latest](https://github.com/MrEmpy/mantra@latest)
+go install -v [github.com/brosck/mantra@latest](https://github.com/brosck/mantra@latest)
 
 # Python-based tool (Arjun)
 pip3 install arjun --break-system-packages
