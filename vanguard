@@ -6,7 +6,7 @@
 # "capek ngetik command satu-satu, mending dibikin otomatis aja"
 # ==============================================================================
 
-VERSION="1.1.0"
+VERSION="1.2.0"
 REPO_URL="https://github.com/saudarakematian/vanguard.git"
 CONFIG_FILE="$HOME/.config/vanguard/config.env"
 
@@ -52,7 +52,7 @@ banner() {
   \ V / _` | '_ \ / _` | | | |/ _` | '__| |
    | | (_| | | | | (_| | |_| | (_| | |  |_|
    |_|\__,_|_| |_|\__, |\__,_|\__,_|_|  (_)
-                  |___/  v1.1 // forged by @saudarakematian
+                  |___/  v1.2 // forged by @saudarakematian
 BANNER
         echo -e "${NC}"
     fi
@@ -293,6 +293,48 @@ mod_fuzz() {
     fi
 }
 
+mod_triage() {
+    local domain="$1" out="$2"
+    log_info "[$domain] Menjalankan Signature Engine: High-Value Target Triage..."
+    local triage_file="$out/priority_targets.txt"
+    > "$triage_file"
+
+    # Prioritas 1: Kebocoran di file JS
+    if [ -s "$out/js_secrets.txt" ]; then
+        echo "[CRITICAL - JS SECRETS]" >> "$triage_file"
+        head -n 20 "$out/js_secrets.txt" >> "$triage_file"
+        echo "" >> "$triage_file"
+    fi
+
+    # Prioritas 2: Subdomain sensitif (dev, staging, admin, internal, api, vpn)
+    if [ -s "$out/live_details.txt" ]; then
+        grep -iE "(admin|dev|stag|test|uat|internal|api|vpn|portal|dashboard|jenkins|gitlab)" "$out/live_details.txt" | head -n 30 > "$out/tmp_prio_subs.txt"
+        if [ -s "$out/tmp_prio_subs.txt" ]; then
+            echo "[HIGH - INTERESTING SUBDOMAINS]" >> "$triage_file"
+            cat "$out/tmp_prio_subs.txt" >> "$triage_file"
+            echo "" >> "$triage_file"
+        fi
+        rm -f "$out/tmp_prio_subs.txt"
+    fi
+
+    # Prioritas 3: Endpoint berparameter sensitif (redirect, url, token, id, file, auth)
+    if [ -s "$out/params.txt" ]; then
+        grep -iE "(\?|&)(url|redirect|next|dest|target|token|key|secret|id|user|account|file|path|cmd|exec|query)=" "$out/params.txt" | head -n 40 > "$out/tmp_prio_params.txt"
+        if [ -s "$out/tmp_prio_params.txt" ]; then
+            echo "[MEDIUM - JUICY PARAMETERS]" >> "$triage_file"
+            cat "$out/tmp_prio_params.txt" >> "$triage_file"
+            echo "" >> "$triage_file"
+        fi
+        rm -f "$out/tmp_prio_params.txt"
+    fi
+
+    if [ -s "$triage_file" ]; then
+        log_ok "[$domain] Triage selesai! Target prioritas disimpan di: priority_targets.txt"
+    else
+        rm -f "$triage_file"
+    fi
+}
+
 generate_report() {
     local domain="$1" out="$2"
     local c_subs=$(wc -l < "$out/subs.txt" 2>/dev/null || echo 0)
@@ -316,7 +358,7 @@ generate_report() {
 | Host HTTP/HTTPS Aktif | $c_live | \`live_details.txt\` |
 | Total Endpoint / URL | $c_urls | \`all_urls.txt\` |
 | URL Berparameter | $c_params | \`params.txt\` |
-| Aset JavaScript | $c_js | \`js_files.txt\` |
+| Aset JavaScript | $c_js | \`js_files.txt\` |\n| **Priority Triage** | **Auto** | **\`priority_targets.txt\`** |
 REPORT
 
     if [ "$DIFF_MODE" = true ]; then
@@ -337,6 +379,7 @@ process_target() {
     has_module "js"     && mod_js "$domain" "$out"
     has_module "fuzz"   && mod_fuzz "$domain" "$out"
 
+    mod_triage "$domain" "$out"
     find "$out" -type f -empty -delete
     generate_report "$domain" "$out"
     log_ok "[$domain] Laporan ringkas dibuat di: $out/REPORT.md"
