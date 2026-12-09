@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+#
+# vanguard - personal recon & attack surface mapper
+# written by saudarakematian (2026)
+#
+# Wrapper modular buat ngeringkas workflow recon harian biar nggak capek
+# ngetik piping satu-satu di tmux.
+
+VERSION="1.0.0"
+AUTHOR="saudarakematian"
+CONFIG_FILE="$HOME/.config/vanguard/config.env"
+
+[ -f "$CONFIG_FILE" ] && source "$CONFIG_FILE"
+
+# Palette warna
+R='\033[0;31m'
+G='\033[0;32m'
+Y='\033[1;33m'
+B='\033[0;34m'
+C='\033[0;36m'
+M='\033[0;35m'
+DIM='\033[2m'
+NC='\033[0m'
+
+# Default state
+TARGET=""
+LIST_FILE=""
+OUT_BASE="$HOME/recon"
+CUSTOM_OUT=""
+RATE="${DEFAULT_RATE:-50}"
+MODULES="all"
+SILENT=false
+NOTIFY=false
+T_START=$(date +%s)
+
+trap on_abort INT TERM
+on_abort() {
+    echo -e "\n${R}[!] Dihentikan manual (Ctrl+C). Bersih-bersih proses...${NC}"
+    pkill -P $$ 2>/dev/null
+    exit 130
+}
+
+show_banner() {
+    [ "$SILENT" = true ] && return
+    echo -e "${C}"
+    cat << "ART"
+ ___  _  ___ ___  ___  _ _  ___  ___  ___
+| | || || . || . || . || | || . || . || . \
+|__/ |_||_|_||_|_|\_. |`___'|_|_||_\_/|___/
+                  <___'  v1.0 // @saudarakematian
+ART
+    echo -e "${NC}"
+}
+
+show_help() {
+    show_banner
+    echo -e "Usage: ${G}vanguard${NC} -d <domain> [options]"
+    echo ""
+    echo "Target:"
+    echo "  -d <domain>     Single target (contoh: target.com)"
+    echo "  -l <file>       Batch scan dari file list domain"
+    echo ""
+    echo "Options:"
+    echo "  -m <modules>    Pilih modul spesifik (default: all)"
+    echo "                  Available: subs, probe, crawl, params, js, fuzz"
+    echo "                  Contoh   : -m subs,probe,js"
+    echo "  -o <path>       Custom folder output"
+    echo "  -r <req/s>      Rate limit request per detik (default: $RATE)"
+    echo "  -n              Push notif ke Telegram/Discord pas kelar"
+    echo "  -s              Silent mode (minim output)"
+    echo "  -v              Cek environment & kelengkapan binary"
+    echo "  -h              Menu bantuan"
+    echo ""
+    echo "Quick start:"
+    echo "  vanguard -d target.com"
+    echo "  vanguard -d target.com -m subs,probe -r 30"
+    echo "  vanguard -l scope.txt -n -s"
+    exit 0
+}
+
+info() { [ "$SILENT" = false ] && echo -e "${B}[*]${NC} $1"; }
+ok()   { [ "$SILENT" = false ] && echo -e "${G}[+]${NC} $1"; }
+warn() { [ "$SILENT" = false ] && echo -e "${Y}[!]${NC} $1"; }
+err()  { echo -e "${R}[-]${NC} $1" >&2; }
+
+check_env() {
+    show_banner
+    echo -e "${M}:: Environment & Binary Check ::${NC}"
+    local bins=(subfinder dnsx httpx katana gau arjun gf mantra ffuf jq anew curl)
+    for b in "${bins[@]}"; do
+        if command -v "$b" &> /dev/null; then
+            printf "  %-12s : ${G}OK${NC}${DIM}(%s)${NC}\n" "$b" "$(command -v "$b")"
+        else
+            printf "  %-12s : ${R}MISSING${NC}\n" "$b"
+        fi
+    done
+    echo ""
+    echo -e "Config   : ${DIM}$CONFIG_FILE${NC}"
+    echo -e "Wordlist : ${DIM}${WORDLIST_DIR:-unset}${NC}"
+    exit 0
+}
+
+while getopts ":d:l:m:o:r:nsvh" opt; do
+    case ${opt} in
+        d) TARGET="$OPTARG" ;;
+        l) LIST_FILE="$OPTARG" ;;
+        m) MODULES="$OPTARG" ;;
+        o) CUSTOM_OUT="$OPTARG" ;;
+        r) RATE="$OPTARG" ;;
+        n) NOTIFY=true ;;
+        s) SILENT=true ;;
+        v) check_env ;;
+        h) show_help ;;
+        \?) err "Flag nggak dikenal: -$OPTARG"; show_help ;;
+        :) err "Flag -$OPTARG butuh parameter."; show_help ;;
+    esac
+done
+
+if [ -z "$TARGET" ] && [ -z "$LIST_FILE" ]; then
+    err "Target belum diisi. Pakai -d <domain> atau -l <file>."
+    show_help
+fi
+
+if [ -n "$LIST_FILE" ] && [ ! -f "$LIST_FILE" ]; then
+    err "File '$LIST_FILE' nggak ketemu."
+    exit 1
+fi
+
+is_enabled() {
+    [[ "$MODULES" == "all" ]] \vert{}\vert{} [[ ",$MODULES," == *",$1,"* ]]
+}
+
+push_notif() {
+    local text="$1"
+    [ "$NOTIFY" = false ] && return
+    if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+        curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" -d "text=${text}" > /dev/null
+    fi
+    if [ -n "$DISCORD_WEBHOOK_URL" ]; then
+        curl -s -H "Content-Type: application/json" \
+            -d "{\"content\": \"${text}\"}" "$DISCORD_WEBHOOK_URL" > /dev/null
+    fi
+}
+
+step_subs() {
+    local d="$1" out="$2"
+    info "[$d] Enumerasi subdomain & resolve DNS..."
+    command -v subfinder &> /dev/null && subfinder -d "$d" -all -silent \vert{} anew "$out/subs_raw.txt" > /dev/null
+    if command -v dnsx &> /dev/null && [ -s "$out/subs_raw.txt" ]; then
+        dnsx -l "$out/subs_raw.txt" -silent \vert{} anew "$out/subs.txt" > /dev/null
+    elif [ -s "$out/subs_raw.txt" ]; then
+        sort -u "$out/subs_raw.txt" > "$out/subs.txt"
+    fi
+    ok "[$d] Subdomain valid: $(wc -l < "$out/subs.txt" 2>/dev/null || echo 0)"
+}
+
+step_probe() {
+    local d="$1" out="$2"
+    [ ! -s "$out/subs.txt" ] && echo "$d" > "$out/subs.txt"
+    info "[$d] Probing host HTTP/HTTPS aktif..."
+    if command -v httpx &> /dev/null; then
+        httpx -l "$out/subs.txt" -title -tech-detect -status-code -rl "$RATE" -silent -o "$out/live_details.txt" > /dev/null
+        httpx -l "$out/subs.txt" -rl "$RATE" -silent \vert{} anew "$out/live_urls.txt" > /dev/null
+    fi
+    ok "[$d] Host aktif: $(wc -l < "$out/live_urls.txt" 2>/dev/null || echo 0)"
+}
+
+step_crawl() {
+    local d="$1" out="$2"
+    [ ! -s "$out/live_urls.txt" ] && return
+    info "[$d] Crawling endpoint & tarik arsip URL..."
+    command -v katana &> /dev/null && katana -list "$out/live_urls.txt" -d
+
