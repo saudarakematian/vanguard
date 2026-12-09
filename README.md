@@ -7,9 +7,10 @@ Dibikin & dirawat oleh **[@saudarakematian](https://github.com/saudarakematian)*
 ---
 
 ## Kenapa dibikin?
-Daripada ribet nyambungin output `subfinder` ke `dnsx`, lanjut `httpx`, `katana`, `arjun`, sampai nyaring pola `gf` secara manual satu per satu, semuanya dijadiin satu pintu lewat `vanguard`. Tinggal lempar domain atau list target, hasilnya langsung tersusun rapi per folder lengkap dengan ringkasan `REPORT.md`.
+Daripada ribet nyambungin output `subfinder` ke `dnsx`, lanjut `httpx`, `katana`, `arjun`, sampai nyaring pola `gf` secara manual satu per satu, semuanya dijadiin satu pintu lewat `vanguard`. Tinggal lempar domain atau list target, hasilnya langsung tersusun rapi per folder lengkap dengan ringkasan `REPORT.md` dan daftar aset prioritas.
 
 ## Fitur Utama
+- **High-Value Target Triage (Signature Engine):** Otomatis memilah dan memberi label prioritas pada hasil scan (`[CRITICAL - JS SECRETS]`, `[HIGH - INTERESTING SUBDOMAINS]`, dan `[MEDIUM - JUICY PARAMETERS]`) ke dalam `priority_targets.txt`.
 - **Modular (`-m`):** Bisa jalanin semua tahap sekaligus atau pilih spesifik (`subs`, `probe`, `crawl`, `params`, `js`, `fuzz`).
 - **Multi-Target (`-l`):** Support single domain maupun batch list dari file.
 - **Diff / Monitoring Mode (`-D`):** Deteksi dan pisahkan subdomain/URL yang baru muncul dibanding scan sebelumnya (`new_subs.txt`, `new_live_urls.txt`).
@@ -94,9 +95,9 @@ DISCORD_WEBHOOK_URL=""
 
 ---
 
-## Penjelasan Modul (`-m`)
+## Penjelasan Modul & Tahapan
 
-| Modul | Tool di Baliknya | Fungsi Utama | Output |
+| Tahap / Modul | Tool di Baliknya | Fungsi Utama | Output |
 | :--- | :--- | :--- | :--- |
 | **`subs`** | `subfinder` + `dnsx` | Mengumpulkan subdomain dari berbagai sumber pasif, lalu memvalidasi mana saja yang memiliki record DNS aktif. | `subs_raw.txt`, `subs.txt`, `new_subs.txt` |
 | **`probe`** | `httpx` | Mengecek subdomain yang membuka layanan web (HTTP/HTTPS), membaca *status code*, judul halaman, dan teknologi server. | `live_urls.txt`, `live_details.txt`, `new_live_urls.txt` |
@@ -104,6 +105,7 @@ DISCORD_WEBHOOK_URL=""
 | **`params`** | `arjun` + `gf` + `jq` | Mencari parameter tersembunyi pada endpoint API/dinamis, menggabungkannya ke daftar URL, lalu memilahnya berdasarkan pola umum. | `params.txt`, `arjun.json`, `patterns/` |
 | **`js`** | `grep` + `mantra` | Menyaring semua file JavaScript dari hasil *crawling* dan memindai kemungkinan adanya token atau *API key* yang terekspos. | `js_files.txt`, `js_secrets.txt` |
 | **`fuzz`** | `ffuf` | Melakukan pencocokan direktori/file umum pada domain utama berdasarkan *wordlist* untuk melihat struktur path yang tersedia. | `ffuf_main.json` |
+| **Auto-Triage** | Built-in Engine | Menyaring otomatis temuan paling krusial (kebocoran JS, subdomain sensitif, dan parameter berisiko) ke dalam satu daftar prioritas. | `priority_targets.txt` |
 
 ---
 
@@ -119,7 +121,7 @@ vanguard -v
 # Update vanguard ke versi terbaru dari GitHub
 vanguard -u
 
-# Full recon pada satu target
+# Full recon + auto target triage pada satu target
 vanguard -d target.com
 
 # Monitoring aset baru (Diff mode) + kirim alert notifikasi
@@ -142,15 +144,16 @@ Setiap target yang dipindai akan disimpan di `~/recon/<domain>/` (atau direktori
 
 ```text
 ~/recon/target.com/
-├── REPORT.md          # Ringkasan statistik aset
-├── subs.txt           # Daftar subdomain valid (lolos DNS)
-├── new_subs.txt       # Subdomain baru yang terdeteksi (jika pakai -D)
-├── live_urls.txt      # Host HTTP/HTTPS aktif
-├── live_details.txt   # Detail status code, title, & tech stack
-├── all_urls.txt       # Gabungan seluruh URL & endpoint
-├── params.txt         # URL yang memiliki parameter
-├── js_files.txt       # Daftar aset JavaScript
-└── patterns/          # Parameter terklasifikasi (xss, sqli, ssrf, idor, dll.)
+├── REPORT.md            # Ringkasan statistik aset
+├── priority_targets.txt # Daftar aset & temuan prioritas tinggi (Auto-Triage)
+├── subs.txt             # Daftar subdomain valid (lolos DNS)
+├── new_subs.txt         # Subdomain baru yang terdeteksi (jika pakai -D)
+├── live_urls.txt        # Host HTTP/HTTPS aktif
+├── live_details.txt     # Detail status code, title, & tech stack
+├── all_urls.txt         # Gabungan seluruh URL & endpoint
+├── params.txt           # URL yang memiliki parameter
+├── js_files.txt         # Daftar aset JavaScript
+└── patterns/            # Parameter terklasifikasi (xss, sqli, ssrf, idor, dll.)
 ```
 
 ---
